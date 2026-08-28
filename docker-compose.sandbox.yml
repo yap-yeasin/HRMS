@@ -1,0 +1,46 @@
+name: hrms-sandbox
+
+# Disposable, isolated MySQL + Redis for local HRMS development/testing.
+# Non-default host ports so this never collides with a real MySQL/Redis
+# install on this machine. Everything (including data) lives in Docker-
+# managed volumes scoped to this compose project — tear it all down with:
+#
+#   docker compose -f docker-compose.sandbox.yml down -v
+#
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: hrms-sandbox-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: hrms_sandbox_root
+      MYSQL_DATABASE: hrms
+      MYSQL_USER: hrms
+      MYSQL_PASSWORD: hrms
+    ports:
+      - "3307:3306"
+    volumes:
+      - hrms_sandbox_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-phrms_sandbox_root"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    container_name: hrms-sandbox-redis
+    restart: unless-stopped
+    ports:
+      - "6380:6379"
+    volumes:
+      - hrms_sandbox_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  hrms_sandbox_mysql_data:
+  hrms_sandbox_redis_data:
