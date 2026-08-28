@@ -1,0 +1,703 @@
+openapi: 3.1.0
+info:
+  title: HRMS API
+  version: "1.0"
+  description: |
+    Multi-branch HR/Attendance/Payroll system API, per HRMS_API_Specification_v1.0.md.
+
+    **Coverage note**: auth, the response envelope, and the core resource
+    patterns (employees, leave, attendance, payroll) below have complete
+    request/response schemas. Less-central endpoints (devices, notifications,
+    audit logs, reports) are documented with path/method/parameters and a
+    shared generic response schema rather than a fully itemized response
+    body — see backend/PHASES.md for what's marked complete vs. partial.
+    Every endpoint in this document actually exists in the implementation;
+    nothing here is aspirational.
+servers:
+  - url: http://localhost:4000/api/v1
+    description: Local development
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+  - name: Users & Roles
+  - name: Master Data
+  - name: Employees
+  - name: Shifts & Devices
+  - name: Attendance
+  - name: Leave
+  - name: Overtime
+  - name: Payroll
+  - name: Reports & Dashboards
+  - name: Notifications & Audit
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    SuccessEnvelope:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        message: { type: string }
+        data: {}
+        meta:
+          type: object
+          properties:
+            page: { type: integer }
+            page_size: { type: integer }
+            total: { type: integer }
+    ValidationErrorEnvelope:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        message: { type: string, example: "Validation failed" }
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items: { type: string }
+    ErrorEnvelope:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        message: { type: string }
+
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string }
+        password: { type: string, format: password }
+    LoginResponseData:
+      type: object
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        user:
+          type: object
+          properties:
+            id: { type: string }
+            username: { type: string }
+        roles: { type: array, items: { type: string } }
+        permissions: { type: array, items: { type: string } }
+        branchScope: { type: array, items: { type: string } }
+
+    CurrentUser:
+      type: object
+      properties:
+        id: { type: string }
+        username: { type: string }
+        email: { type: string, nullable: true }
+        mobile: { type: string, nullable: true }
+        roles: { type: array, items: { type: string } }
+        permissions: { type: array, items: { type: string } }
+        branchScope: { type: array, items: { type: string } }
+        employeeId: { type: string, nullable: true }
+        isSelfOnly: { type: boolean }
+
+    Employee:
+      type: object
+      properties:
+        id: { type: string }
+        companyId: { type: string }
+        employeeNo: { type: string }
+        firstName: { type: string }
+        lastName: { type: string }
+        fullName: { type: string }
+        joiningDate: { type: string, format: date }
+        currentBranchId: { type: string, nullable: true }
+        currentDepartmentId: { type: string, nullable: true }
+        currentDesignationId: { type: string, nullable: true }
+        currentEmployeeTypeId: { type: string, nullable: true }
+        employmentStatus:
+          type: string
+          enum: [ACTIVE, ON_PROBATION, SUSPENDED, ON_LEAVE, RESIGNED, TERMINATED, RETIRED]
+    EmployeeCreateRequest:
+      type: object
+      required: [company_id, employee_no, first_name, last_name, joining_date]
+      properties:
+        company_id: { type: string }
+        employee_no: { type: string }
+        first_name: { type: string }
+        last_name: { type: string }
+        joining_date: { type: string, format: date }
+        current_branch_id: { type: string }
+        current_department_id: { type: string }
+        current_designation_id: { type: string }
+        current_employee_type_id: { type: string }
+
+    LeaveApplication:
+      type: object
+      properties:
+        id: { type: string }
+        employeeId: { type: string }
+        leaveTypeId: { type: string }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        totalDays: { type: string, description: "Decimal, e.g. '1.5'" }
+        status: { type: string, enum: [PENDING, APPROVED, REJECTED, CANCELLED] }
+    LeaveApplicationRequest:
+      type: object
+      required: [leave_type_id, branch_id, start_date, end_date]
+      properties:
+        leave_type_id: { type: string }
+        branch_id: { type: string }
+        start_date: { type: string, format: date }
+        end_date: { type: string, format: date }
+        start_portion: { type: string, enum: [FULL, FIRST_HALF, SECOND_HALF] }
+        end_portion: { type: string, enum: [FULL, FIRST_HALF, SECOND_HALF] }
+        reason: { type: string }
+
+    AttendanceDaily:
+      type: object
+      properties:
+        id: { type: string }
+        attendanceDate: { type: string, format: date }
+        employeeId: { type: string }
+        status:
+          type: string
+          enum: [PRESENT, ABSENT, HALF_DAY, LATE, ON_LEAVE, HOLIDAY, WEEKLY_OFF]
+        firstIn: { type: string, format: date-time, nullable: true }
+        lastOut: { type: string, format: date-time, nullable: true }
+        lateMinutes: { type: integer }
+        overtimeMinutes: { type: integer }
+
+    PayrollRun:
+      type: object
+      properties:
+        id: { type: string }
+        payrollPeriodId: { type: string }
+        status: { type: string, enum: [DRAFT, VALIDATED, APPROVED, LOCKED] }
+    PayrollEmployeeResult:
+      type: object
+      properties:
+        id: { type: string }
+        employeeId: { type: string }
+        grossEarnings: { type: string }
+        totalOt: { type: string }
+        totalDeduction: { type: string }
+        netSalary: { type: string }
+
+    AsyncJobStatus:
+      type: object
+      properties:
+        id: { type: string }
+        jobType: { type: string }
+        status: { type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED] }
+        resultJson: {}
+        errorMessage: { type: string, nullable: true }
+
+  responses:
+    Success:
+      description: Success
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/SuccessEnvelope' }
+    ValidationError:
+      description: Validation failed
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ValidationErrorEnvelope' }
+    Unauthorized:
+      description: Missing/invalid credentials
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Forbidden:
+      description: Authenticated but not permitted (permission or branch scope)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Accepted:
+      description: Queued as an async job
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/SuccessEnvelope'
+              - type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      job_id: { type: string }
+
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Log in with username/password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/LoginResponseData' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Exchange a refresh token for a new access token
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke a refresh token
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Get the current authenticated user
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/CurrentUser' }
+  /auth/change-password:
+    post:
+      tags: [Auth]
+      summary: Change the current user's password
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+
+  /users:
+    get:
+      tags: [Users & Roles]
+      summary: List users
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    post:
+      tags: [Users & Roles]
+      summary: Create a user
+      responses:
+        '201': { $ref: '#/components/responses/Success' }
+  /users/{id}:
+    get: { tags: [Users & Roles], summary: Get a user, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+    put: { tags: [Users & Roles], summary: Update a user, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /users/{id}/disable:
+    post: { tags: [Users & Roles], summary: Disable a user (audit-logged), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /users/{id}/reset-password:
+    post: { tags: [Users & Roles], summary: Reset a user's password and revoke their sessions (audit-logged), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /users/{id}/branch-access:
+    post: { tags: [Users & Roles], summary: Grant branch access to a user, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /users/{id}/branch-access/{branchId}:
+    delete: { tags: [Users & Roles], summary: Revoke branch access, parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { name: branchId, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+
+  /roles:
+    get: { tags: [Users & Roles], summary: List roles, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Users & Roles], summary: Create a role, responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /roles/{id}:
+    get: { tags: [Users & Roles], summary: Get a role, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+    put: { tags: [Users & Roles], summary: Update a role, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /roles/{id}/permissions:
+    post: { tags: [Users & Roles], summary: Replace a role's permission set (audit-logged), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /permissions:
+    get: { tags: [Users & Roles], summary: List the permission catalog, responses: { '200': { $ref: '#/components/responses/Success' } } }
+
+  /companies:
+    get: { tags: [Master Data], summary: List companies, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Master Data], summary: Create a company, responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /companies/{id}:
+    get: { tags: [Master Data], summary: Get a company, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+    put: { tags: [Master Data], summary: Update a company, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /branches:
+    get: { tags: [Master Data], summary: List branches, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Master Data], summary: Create a branch, responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /branches/{id}:
+    get: { tags: [Master Data], summary: Get a branch, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+    put: { tags: [Master Data], summary: Update a branch, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /branches/{id}/dependencies:
+    get: { tags: [Master Data], summary: Get departments/designations available to a branch, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /departments:
+    get: { tags: [Master Data], summary: List departments, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Master Data], summary: Create a department, responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /departments/{id}:
+    get: { tags: [Master Data], summary: Get a department, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+    put: { tags: [Master Data], summary: Update a department, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /designations:
+    get: { tags: [Master Data], summary: List designations, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Master Data], summary: Create a designation, responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /designations/{id}:
+    get: { tags: [Master Data], summary: Get a designation, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+    put: { tags: [Master Data], summary: Update a designation, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /employee-types:
+    get: { tags: [Master Data], summary: List employee types, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Master Data], summary: Create an employee type, responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /holiday-calendars:
+    get: { tags: [Master Data], summary: List holiday calendars, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Master Data], summary: Create a holiday calendar, responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /holiday-calendars/{id}/holidays:
+    get: { tags: [Master Data], summary: List holidays in a calendar, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Master Data], summary: Add a holiday, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /weekly-off-policies:
+    get: { tags: [Master Data], summary: List weekly-off policies, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Master Data], summary: Create a weekly-off policy (defines which days are the weekend — never hardcoded), responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /attendance-policies:
+    get: { tags: [Master Data], summary: List attendance policies, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Master Data], summary: Create an attendance policy, responses: { '201': { $ref: '#/components/responses/Success' } } }
+
+  /employees:
+    get:
+      tags: [Employees]
+      summary: List employees (branch/department/status/search filters; auto-restricted to self for SELF_ONLY users)
+      parameters:
+        - { name: branch_id, in: query, schema: { type: string } }
+        - { name: department_id, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string } }
+        - { name: search, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: Employees
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/Employee' } }
+    post:
+      tags: [Employees]
+      summary: Create an employee
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmployeeCreateRequest' }
+      responses:
+        '201': { $ref: '#/components/responses/Success' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /employees/{id}:
+    get:
+      tags: [Employees]
+      summary: Get an employee (SELF_ONLY users may only fetch their own)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200':
+          description: Employee
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Employee' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put: { tags: [Employees], summary: Update an employee, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /employees/{id}/documents:
+    get: { tags: [Employees], summary: List documents (each with a short-lived signed download URL), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Employees], summary: "Upload a document (multipart: file + document_type + document_name)", parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /employees/{id}/documents/{documentId}:
+    delete: { tags: [Employees], summary: Delete a document, parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { name: documentId, in: path, required: true, schema: { type: string } }], responses: { '204': { description: Deleted } } }
+  /employees/{id}/bank-accounts:
+    get: { tags: [Employees], summary: List bank accounts, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Employees], summary: Add a bank account, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /employees/{id}/dependents:
+    post: { tags: [Employees], summary: Add a dependent, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /employees/{id}/education:
+    post: { tags: [Employees], summary: Add an education record, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /employees/{id}/history:
+    get: { tags: [Employees], summary: Get branch + status history, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /employees/{id}/transfer:
+    post: { tags: [Employees], summary: Transfer to a new branch/department (writes history, audit-logged), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /employees/{id}/status:
+    post: { tags: [Employees], summary: Change employment status (writes history, audit-logged), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /employees/import:
+    post: { tags: [Employees], summary: "Bulk import via CSV (async job)", responses: { '202': { $ref: '#/components/responses/Accepted' } } }
+  /employees/import/{job_id}:
+    get: { tags: [Employees], summary: Check import job status, parameters: [{ name: job_id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Job status, content: { application/json: { schema: { allOf: [{ $ref: '#/components/schemas/SuccessEnvelope' }, { type: object, properties: { data: { $ref: '#/components/schemas/AsyncJobStatus' } } }] } } } } } }
+  /employees/{id}/shift-assignments:
+    get: { tags: [Shifts & Devices], summary: List shift assignments, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Shifts & Devices], summary: Assign a shift, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /employees/{id}/leave-balances:
+    get: { tags: [Leave], summary: Get leave balances, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /employees/{id}/leave-applications:
+    post: { tags: [Leave], summary: Apply for leave, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/LeaveApplicationRequest' } } } }, responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /employees/{id}/salary-structures:
+    get: { tags: [Payroll], summary: Get salary structure history, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Payroll], summary: Set a new effective-dated salary structure, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /employees/{id}/payslips:
+    get: { tags: [Payroll], summary: List payslips (SELF_ONLY restricted to own), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+
+  /shifts:
+    get: { tags: [Shifts & Devices], summary: List shifts, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Shifts & Devices], summary: Create a shift, responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /shifts/{id}:
+    get: { tags: [Shifts & Devices], summary: Get a shift, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+    put: { tags: [Shifts & Devices], summary: Update a shift, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /shift-groups:
+    get: { tags: [Shifts & Devices], summary: List shift groups, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Shifts & Devices], summary: Create a shift group, responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /shift-groups/{id}/items:
+    post: { tags: [Shifts & Devices], summary: Add a day-of-week → shift mapping, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /devices:
+    get: { tags: [Shifts & Devices], summary: List devices, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Shifts & Devices], summary: Register a device (secret is hashed, never returned), responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /devices/{id}:
+    get: { tags: [Shifts & Devices], summary: Get a device, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+    put: { tags: [Shifts & Devices], summary: Update a device, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /devices/{id}/test-connection:
+    post: { tags: [Shifts & Devices], summary: "Connectivity check (stub — real vendor protocol TBD)", parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /devices/{id}/health:
+    get: { tags: [Shifts & Devices], summary: Device heartbeat/health, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /integrations/devices/{device_code}/attendance:
+    post:
+      tags: [Shifts & Devices]
+      summary: Device punch push endpoint — authenticated by X-Device-Secret header, NOT a user JWT
+      security: []
+      parameters: [{ name: device_code, in: path, required: true, schema: { type: string } }]
+      responses:
+        '202': { description: Recorded (or already-recorded if a duplicate) }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /attendance/raw-logs:
+    get: { tags: [Attendance], summary: List raw device punches, responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /attendance/daily:
+    get:
+      tags: [Attendance]
+      summary: List calculated daily attendance
+      responses:
+        '200':
+          description: Attendance
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/AttendanceDaily' } }
+  /attendance/process:
+    post: { tags: [Attendance], summary: "Queue batch attendance calculation for a branch + date range (async)", responses: { '202': { $ref: '#/components/responses/Accepted' } } }
+  /attendance/process/{job_id}:
+    get: { tags: [Attendance], summary: Check processing job status, parameters: [{ name: job_id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /attendance/{employee_id}/history:
+    get: { tags: [Attendance], summary: Get an employee's attendance history, parameters: [{ name: employee_id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /attendance/exceptions:
+    get: { tags: [Attendance], summary: List open attendance exceptions, responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /attendance/{attendance_id}/regularization:
+    post: { tags: [Attendance], summary: Submit a punch-correction request, parameters: [{ name: attendance_id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /attendance/regularizations/{id}/approve:
+    post: { tags: [Attendance], summary: Approve a regularization (applies the corrected punch), parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /attendance/regularizations/{id}/reject:
+    post: { tags: [Attendance], summary: Reject a regularization, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /attendance/finalize:
+    post: { tags: [Attendance], summary: Finalize + lock attendance for a branch + date range, responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /attendance/unfinalize:
+    post: { tags: [Attendance], summary: "Unfinalize (elevated permission, reason required, audit-logged)", responses: { '200': { $ref: '#/components/responses/Success' } } }
+
+  /leave-types:
+    get: { tags: [Leave], summary: List leave types, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Leave], summary: Create a leave type, responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /leave-policies:
+    get: { tags: [Leave], summary: List leave policies, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Leave], summary: Create a leave policy, responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /leave-balances/{id}/adjust:
+    post: { tags: [Leave], summary: Manually adjust a leave balance, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /leave-applications:
+    get:
+      tags: [Leave]
+      summary: List leave applications (auto-restricted to self for SELF_ONLY users)
+      responses:
+        '200':
+          description: Leave applications
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/LeaveApplication' } }
+  /leave-applications/{id}:
+    get: { tags: [Leave], summary: Get a leave application, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /leave-applications/{id}/approve:
+    post: { tags: [Leave], summary: "Approve (reserves→used balance transition, marks ON_LEAVE in attendance, notifies employee)", parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /leave-applications/{id}/reject:
+    post: { tags: [Leave], summary: "Reject (releases reserved balance, notifies employee)", parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /leave-applications/{id}/cancel:
+    post: { tags: [Leave], summary: "Cancel (releases balance, re-runs attendance calculation if it was approved)", parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+
+  /overtime/policies:
+    get: { tags: [Overtime], summary: List overtime policies, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Overtime], summary: Create an overtime policy (multipliers + admin-configured night window), responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /overtime/policies/{id}:
+    put: { tags: [Overtime], summary: Update an overtime policy, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /overtime/requests:
+    get: { tags: [Overtime], summary: List overtime requests (auto-restricted to self for SELF_ONLY users), responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Overtime], summary: Submit an overtime request, responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /overtime/requests/{id}:
+    get: { tags: [Overtime], summary: Get an overtime request, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /overtime/requests/{id}/approve:
+    post: { tags: [Overtime], summary: "Approve (notifies employee)", parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /overtime/requests/{id}/reject:
+    post: { tags: [Overtime], summary: "Reject (notifies employee)", parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /overtime/calculate:
+    post: { tags: [Overtime], summary: Calculate the amount for an approved request (day-type + multiplier resolution), responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /overtime/summary:
+    get: { tags: [Overtime], summary: Aggregate OT minutes/amount for a date range, responses: { '200': { $ref: '#/components/responses/Success' } } }
+
+  /payroll/groups:
+    get: { tags: [Payroll], summary: List payroll groups, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Payroll], summary: Create a payroll group, responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /salary-components:
+    get: { tags: [Payroll], summary: List salary components, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Payroll], summary: Create a salary component, responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /payroll/periods:
+    get: { tags: [Payroll], summary: List payroll periods, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Payroll], summary: Create a payroll period, responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /payroll/runs:
+    post:
+      tags: [Payroll]
+      summary: Start a payroll run (async — calculates attendance + leave + OT into net salary per employee)
+      responses:
+        '202': { $ref: '#/components/responses/Accepted' }
+  /payroll/runs/{id}:
+    get:
+      tags: [Payroll]
+      summary: Get a payroll run
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200':
+          description: Payroll run
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PayrollRun' }
+  /payroll/runs/{id}/employees:
+    get:
+      tags: [Payroll]
+      summary: List per-employee results for a run
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200':
+          description: Results
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/PayrollEmployeeResult' } }
+  /payroll/runs/{id}/employees/{employeeId}:
+    get: { tags: [Payroll], summary: Get one employee's result within a run (itemized), parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { name: employeeId, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /payroll/runs/{id}/validate:
+    post: { tags: [Payroll], summary: "Validate a draft run (flags negative net salaries)", parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /payroll/runs/{id}/approve:
+    post: { tags: [Payroll], summary: Approve a validated run, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /payroll/runs/{id}/lock:
+    post: { tags: [Payroll], summary: Lock an approved run, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /payroll/runs/{id}/reopen:
+    post: { tags: [Payroll], summary: "Reopen a locked run (elevated permission, reason required, audit-logged)", parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /payroll/payslips/generate/{resultId}:
+    post: { tags: [Payroll], summary: Generate a payslip for a result (notifies employee), parameters: [{ name: resultId, in: path, required: true, schema: { type: string } }], responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /payroll/payslips/{id}:
+    get: { tags: [Payroll], summary: Get payslip metadata + signed download URL, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /loan-types:
+    get: { tags: [Payroll], summary: List loan types, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Payroll], summary: Create a loan type, responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /loans:
+    get: { tags: [Payroll], summary: List employee loans, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Payroll], summary: Create a loan (auto-generates the installment schedule), responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /loans/{id}/approve:
+    post: { tags: [Payroll], summary: Approve a loan, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /loans/{id}/schedule:
+    get: { tags: [Payroll], summary: Get the installment schedule, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /salary-advances:
+    get: { tags: [Payroll], summary: List salary advances, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Payroll], summary: Request a salary advance, responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /salary-advances/{id}/approve:
+    post: { tags: [Payroll], summary: Approve a salary advance, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /bonuses:
+    get: { tags: [Payroll], summary: List bonus schemes, responses: { '200': { $ref: '#/components/responses/Success' } } }
+    post: { tags: [Payroll], summary: Create a bonus scheme, responses: { '201': { $ref: '#/components/responses/Success' } } }
+  /bonuses/{id}/assign:
+    post: { tags: [Payroll], summary: Assign a bonus amount to an employee, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '201': { $ref: '#/components/responses/Success' } } }
+
+  /reports/employees:
+    get: { tags: [Reports & Dashboards], summary: Employee report (JSON), responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /reports/attendance:
+    get: { tags: [Reports & Dashboards], summary: Attendance report (JSON), responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /reports/leave:
+    get: { tags: [Reports & Dashboards], summary: Leave report (JSON), responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /reports/overtime:
+    get: { tags: [Reports & Dashboards], summary: Overtime report (JSON), responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /reports/payroll:
+    get: { tags: [Reports & Dashboards], summary: Payroll report (JSON), responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /reports/exports:
+    post: { tags: [Reports & Dashboards], summary: "Queue a CSV export (async) — JSON/XLSX/PDF: JSON via the GET endpoints above, XLSX/PDF not implemented", responses: { '202': { $ref: '#/components/responses/Accepted' } } }
+  /reports/exports/{job_id}:
+    get: { tags: [Reports & Dashboards], summary: Check export job status (includes signed download URL when complete), parameters: [{ name: job_id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /dashboard/super-admin:
+    get: { tags: [Reports & Dashboards], summary: Org-wide counts + pending approvals + latest payroll status, responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /dashboard/hr:
+    get: { tags: [Reports & Dashboards], summary: Employee counts, pending leave, expiring documents, responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /dashboard/attendance:
+    get: { tags: [Reports & Dashboards], summary: Today's present/absent/late counts, responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /dashboard/payroll:
+    get: { tags: [Reports & Dashboards], summary: Latest payroll run summary, responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /dashboard/employee:
+    get: { tags: [Reports & Dashboards], summary: "Self-service dashboard (resolves the caller's own linked employee record)", responses: { '200': { $ref: '#/components/responses/Success' } } }
+
+  /notifications:
+    get: { tags: [Notifications & Audit], summary: List the current user's notifications, responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /notifications/{id}/read:
+    post: { tags: [Notifications & Audit], summary: Mark one notification read, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /notifications/read-all:
+    post: { tags: [Notifications & Audit], summary: Mark all notifications read, responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /notification-templates:
+    get: { tags: [Notifications & Audit], summary: List notification templates, responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /notification-templates/{id}:
+    put: { tags: [Notifications & Audit], summary: Update a notification template, parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Success' } } }
+  /audit-logs:
+    get:
+      tags: [Notifications & Audit]
+      summary: Query the audit log (authorized users only)
+      parameters:
+        - { name: user_id, in: query, schema: { type: string } }
+        - { name: branch_id, in: query, schema: { type: string } }
+        - { name: module_code, in: query, schema: { type: string } }
+        - { name: action_code, in: query, schema: { type: string } }
+        - { name: entity_type, in: query, schema: { type: string } }
+        - { name: start_date, in: query, schema: { type: string, format: date } }
+        - { name: end_date, in: query, schema: { type: string, format: date } }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '403': { $ref: '#/components/responses/Forbidden' }

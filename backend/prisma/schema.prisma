@@ -1,0 +1,1631 @@
+// HRMS Prisma schema
+// Source of truth: HRMS_Database_Design_Specification_v1.0.md
+// Built incrementally by phase. Phase 1 (Foundation) tables are fully fleshed out;
+// later-phase tables are declared now (per the approved DB design) but their
+// API endpoints are NOT implemented yet — see backend/PHASES.md.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// 1. ORGANIZATION
+// ---------------------------------------------------------------------------
+
+model Company {
+  id             BigInt   @id @default(autoincrement())
+  code           String   @db.VarChar(50)
+  name           String   @db.VarChar(255)
+  legalName      String?  @map("legal_name") @db.VarChar(255)
+  taxId          String?  @map("tax_id") @db.VarChar(100)
+  registrationNo String?  @map("registration_no") @db.VarChar(100)
+  phone          String?  @db.VarChar(50)
+  email          String?  @db.VarChar(255)
+  address        String?  @db.Text
+  timezone       String   @default("Asia/Dhaka") @db.VarChar(64)
+  currencyCode   String   @default("BDT") @map("currency_code") @db.VarChar(10)
+  status         Status   @default(ACTIVE)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  branches      Branch[]
+  departments   Department[]
+  designations  Designation[]
+  employeeTypes EmployeeType[]
+  roles         Role[]
+  employees     Employee[]
+
+  @@unique([code])
+  @@map("companies")
+}
+
+model Branch {
+  id                   BigInt    @id @default(autoincrement())
+  companyId            BigInt    @map("company_id")
+  code                 String    @db.VarChar(50)
+  name                 String    @db.VarChar(255)
+  branchType           String?   @map("branch_type") @db.VarChar(50)
+  branchHeadEmployeeId BigInt?   @map("branch_head_employee_id")
+  hrEmployeeId         BigInt?   @map("hr_employee_id")
+  payrollEmployeeId    BigInt?   @map("payroll_employee_id")
+  address              String?   @db.Text
+  city                 String?   @db.VarChar(100)
+  stateProvince        String?   @map("state_province") @db.VarChar(100)
+  country              String?   @db.VarChar(100)
+  postalCode           String?   @map("postal_code") @db.VarChar(20)
+  phone                String?   @db.VarChar(50)
+  email                String?   @db.VarChar(255)
+  timezone             String    @default("Asia/Dhaka") @db.VarChar(64)
+  openingDate          DateTime? @map("opening_date") @db.Date
+  closingDate          DateTime? @map("closing_date") @db.Date
+  status               Status    @default(ACTIVE)
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  company             Company              @relation(fields: [companyId], references: [id])
+  departments         Department[]
+  designations        Designation[]
+  employees           Employee[]
+  userBranchAccess    UserBranchAccess[]
+  sections            Section[]
+  costCenters         CostCenter[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("branches")
+}
+
+model Department {
+  id                 BigInt  @id @default(autoincrement())
+  companyId          BigInt  @map("company_id")
+  code               String  @db.VarChar(50)
+  name               String  @db.VarChar(255)
+  parentDepartmentId BigInt? @map("parent_department_id")
+  branchId           BigInt? @map("branch_id") // branch-specific override, nullable = global to company
+  status             Status  @default(ACTIVE)
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  company  Company   @relation(fields: [companyId], references: [id])
+  branch   Branch?   @relation(fields: [branchId], references: [id])
+  sections Section[]
+
+  @@unique([companyId, code])
+  @@index([branchId])
+  @@map("departments")
+}
+
+model Section {
+  id           BigInt @id @default(autoincrement())
+  branchId     BigInt @map("branch_id")
+  departmentId BigInt @map("department_id")
+  code         String @db.VarChar(50)
+  name         String @db.VarChar(255)
+  status       Status @default(ACTIVE)
+
+  branch     Branch     @relation(fields: [branchId], references: [id])
+  department Department @relation(fields: [departmentId], references: [id])
+
+  @@unique([branchId, departmentId, code])
+  @@map("sections")
+}
+
+model Designation {
+  id        BigInt   @id @default(autoincrement())
+  companyId BigInt   @map("company_id")
+  branchId  BigInt?  @map("branch_id")
+  code      String   @db.VarChar(50)
+  name      String   @db.VarChar(255)
+  levelNo   Int?     @map("level_no")
+  status    Status   @default(ACTIVE)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  company Company @relation(fields: [companyId], references: [id])
+  branch  Branch? @relation(fields: [branchId], references: [id])
+
+  @@unique([companyId, code])
+  @@map("designations")
+}
+
+model CostCenter {
+  id       BigInt @id @default(autoincrement())
+  branchId BigInt @map("branch_id")
+  code     String @db.VarChar(50)
+  name     String @db.VarChar(255)
+  status   Status @default(ACTIVE)
+
+  branch Branch @relation(fields: [branchId], references: [id])
+
+  @@unique([branchId, code])
+  @@map("cost_centers")
+}
+
+model EmployeeType {
+  id          BigInt   @id @default(autoincrement())
+  companyId   BigInt   @map("company_id")
+  code        String   @db.VarChar(50)
+  name        String   @db.VarChar(255)
+  description String?  @db.Text
+  status      Status   @default(ACTIVE)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  company   Company    @relation(fields: [companyId], references: [id])
+  employees Employee[]
+
+  @@unique([companyId, code])
+  @@map("employee_types")
+}
+
+enum Status {
+  ACTIVE
+  INACTIVE
+}
+
+// ---------------------------------------------------------------------------
+// 2. SECURITY (Phase 1 core)
+// ---------------------------------------------------------------------------
+
+model User {
+  id                BigInt    @id @default(autoincrement())
+  employeeId        BigInt?   @unique @map("employee_id")
+  username          String    @unique @db.VarChar(100)
+  email             String?   @unique @db.VarChar(255)
+  mobile            String?   @db.VarChar(30)
+  passwordHash      String    @map("password_hash") @db.VarChar(255)
+  status            Status    @default(ACTIVE)
+  mfaEnabled        Boolean   @default(false) @map("mfa_enabled")
+  lastLoginAt       DateTime? @map("last_login_at")
+  passwordChangedAt DateTime? @map("password_changed_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  employee         Employee?          @relation(fields: [employeeId], references: [id])
+  userRoles        UserRole[]
+  branchAccess     UserBranchAccess[]
+  departmentAccess UserDepartmentAccess[]
+  dataScopes       UserDataScope[]
+  refreshTokens    RefreshToken[]
+  auditLogs        AuditLog[]
+  notifications    Notification[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        BigInt   @id @default(autoincrement())
+  userId    BigInt   @map("user_id")
+  tokenHash String   @map("token_hash") @db.VarChar(255)
+  expiresAt DateTime @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Role {
+  id           BigInt   @id @default(autoincrement())
+  companyId    BigInt?  @map("company_id")
+  code         String   @db.VarChar(50)
+  name         String   @db.VarChar(255)
+  description  String?  @db.Text
+  isSystemRole Boolean  @default(false) @map("is_system_role")
+  status       Status   @default(ACTIVE)
+
+  company         Company?         @relation(fields: [companyId], references: [id])
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+
+  @@unique([companyId, code])
+  @@map("roles")
+}
+
+model Permission {
+  id         BigInt @id @default(autoincrement())
+  moduleCode String @map("module_code") @db.VarChar(50)
+  actionCode String @map("action_code") @db.VarChar(50)
+  code       String @unique @db.VarChar(120)
+  description String? @db.Text
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       BigInt @map("role_id")
+  permissionId BigInt @map("permission_id")
+
+  role       Role       @relation(fields: [roleId], references: [id])
+  permission Permission @relation(fields: [permissionId], references: [id])
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  userId BigInt @map("user_id")
+  roleId BigInt @map("role_id")
+
+  user User @relation(fields: [userId], references: [id])
+  role Role @relation(fields: [roleId], references: [id])
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+enum AccessLevel {
+  VIEW
+  MANAGE
+  FULL
+}
+
+model UserBranchAccess {
+  id            BigInt      @id @default(autoincrement())
+  userId        BigInt      @map("user_id")
+  branchId      BigInt      @map("branch_id")
+  accessLevel   AccessLevel @default(VIEW) @map("access_level")
+  effectiveFrom DateTime    @default(now()) @map("effective_from")
+  effectiveTo   DateTime?   @map("effective_to") @db.Date
+
+  user   User   @relation(fields: [userId], references: [id])
+  branch Branch @relation(fields: [branchId], references: [id])
+
+  @@index([userId])
+  @@index([branchId])
+  @@map("user_branch_access")
+}
+
+model UserDepartmentAccess {
+  id            BigInt      @id @default(autoincrement())
+  userId        BigInt      @map("user_id")
+  departmentId  BigInt      @map("department_id")
+  accessLevel   AccessLevel @default(VIEW) @map("access_level")
+  effectiveFrom DateTime    @default(now()) @map("effective_from")
+  effectiveTo   DateTime?   @map("effective_to") @db.Date
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("user_department_access")
+}
+
+enum DataScopeType {
+  ALL_COMPANY
+  SELECTED_BRANCHES
+  OWN_BRANCH
+  SELECTED_DEPARTMENTS
+  OWN_DEPARTMENT
+  OWN_TEAM
+  SELF_ONLY
+}
+
+model UserDataScope {
+  id             BigInt        @id @default(autoincrement())
+  userId         BigInt        @map("user_id")
+  scopeType      DataScopeType @map("scope_type")
+  branchId       BigInt?       @map("branch_id")
+  departmentId   BigInt?       @map("department_id")
+  teamEmployeeId BigInt?       @map("team_employee_id")
+  createdAt      DateTime      @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("user_data_scopes")
+}
+
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  userId     BigInt?  @map("user_id")
+  branchId   BigInt?  @map("branch_id")
+  moduleCode String   @map("module_code") @db.VarChar(50)
+  actionCode String   @map("action_code") @db.VarChar(50)
+  entityType String   @map("entity_type") @db.VarChar(100)
+  entityId   BigInt?  @map("entity_id")
+  oldValues  Json?    @map("old_values")
+  newValues  Json?    @map("new_values")
+  ipAddress  String?  @map("ip_address") @db.VarChar(64)
+  userAgent  String?  @map("user_agent") @db.Text
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+// ---------------------------------------------------------------------------
+// 3. EMPLOYEE (Phase 2 — declared now, endpoints later)
+// ---------------------------------------------------------------------------
+
+model Employee {
+  id                       BigInt    @id @default(autoincrement())
+  companyId                BigInt    @map("company_id")
+  employeeNo               String    @map("employee_no") @db.VarChar(50)
+  employeeCode             String?   @map("employee_code") @db.VarChar(50)
+  firstName                String    @map("first_name") @db.VarChar(100)
+  middleName               String?   @map("middle_name") @db.VarChar(100)
+  lastName                 String    @map("last_name") @db.VarChar(100)
+  fullName                 String    @map("full_name") @db.VarChar(255)
+  localName                String?   @map("local_name") @db.VarChar(255)
+  photoPath                String?   @map("photo_path") @db.VarChar(500)
+  signaturePath             String?  @map("signature_path") @db.VarChar(500)
+  dob                      DateTime? @db.Date
+  gender                   String?   @db.VarChar(20)
+  maritalStatus            String?   @map("marital_status") @db.VarChar(20)
+  bloodGroup               String?   @map("blood_group") @db.VarChar(10)
+  nationality              String?   @db.VarChar(100)
+  nationalId               String?   @map("national_id") @db.VarChar(100)
+  passportNo               String?   @map("passport_no") @db.VarChar(100)
+  birthCertificateNo       String?   @map("birth_certificate_no") @db.VarChar(100)
+  mobile                   String?   @db.VarChar(30)
+  alternativeMobile        String?   @map("alternative_mobile") @db.VarChar(30)
+  personalEmail            String?   @map("personal_email") @db.VarChar(255)
+  presentAddress           String?   @map("present_address") @db.Text
+  permanentAddress         String?   @map("permanent_address") @db.Text
+  emergencyContactName     String?   @map("emergency_contact_name") @db.VarChar(255)
+  emergencyContactRelation String?   @map("emergency_contact_relation") @db.VarChar(100)
+  emergencyContactMobile   String?   @map("emergency_contact_mobile") @db.VarChar(30)
+  emergencyContactAddress  String?   @map("emergency_contact_address") @db.Text
+
+  joiningDate              DateTime  @map("joining_date") @db.Date
+  confirmationDate         DateTime? @map("confirmation_date") @db.Date
+  probationEndDate         DateTime? @map("probation_end_date") @db.Date
+
+  currentBranchId          BigInt?   @map("current_branch_id")
+  currentDepartmentId      BigInt?   @map("current_department_id")
+  currentSectionId         BigInt?   @map("current_section_id")
+  currentDesignationId     BigInt?   @map("current_designation_id")
+  currentEmployeeTypeId    BigInt?   @map("current_employee_type_id")
+  currentReportingManagerId BigInt?  @map("current_reporting_manager_id")
+  currentSupervisorId      BigInt?   @map("current_supervisor_id")
+
+  employmentStatus         EmploymentStatus @default(ACTIVE) @map("employment_status")
+  costCenterId              BigInt?  @map("cost_center_id")
+  payrollGroupId            BigInt?  @map("payroll_group_id")
+  leavePolicyGroupId        BigInt?  @map("leave_policy_group_id")
+  attendancePolicyGroupId   BigInt?  @map("attendance_policy_group_id")
+  defaultHolidayCalendarId  BigInt?  @map("default_holiday_calendar_id")
+
+  lastWorkingDate DateTime? @map("last_working_date") @db.Date
+  exitDate        DateTime? @map("exit_date") @db.Date
+  exitReason      String?   @map("exit_reason") @db.Text
+
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  company        Company       @relation(fields: [companyId], references: [id])
+  branch         Branch?       @relation(fields: [currentBranchId], references: [id])
+  employeeType   EmployeeType? @relation(fields: [currentEmployeeTypeId], references: [id])
+  user           User?
+
+  documents         EmployeeDocument[]
+  bankAccounts      EmployeeBankAccount[]
+  dependents        EmployeeDependent[]
+  education         EmployeeEducation[]
+  employmentHistory EmployeeEmploymentHistory[]
+  branchHistory     EmployeeBranchHistory[]
+  statusHistory     EmployeeStatusHistory[]
+  assets            EmployeeAsset[]
+
+  shiftAssignments   ShiftAssignment[]
+  deviceInfo         EmployeeDeviceInfo[]
+  rawLogs            AttendanceRawLog[]
+  attendanceDaily    AttendanceDaily[]
+  leaveBalances      LeaveBalance[]
+  leaveApplications  LeaveApplication[]
+  overtimeRequests     OvertimeRequest[]
+  overtimeCalculations OvertimeCalculation[]
+  salaryStructures     SalaryStructure[]
+  payrollResults       PayrollEmployeeResult[]
+  loans                EmployeeLoan[]
+  salaryAdvances       SalaryAdvance[]
+  bonuses              EmployeeBonus[]
+
+  @@unique([companyId, employeeNo])
+  @@index([currentBranchId, employmentStatus])
+  @@index([currentDepartmentId])
+  @@map("employees")
+}
+
+enum DocumentVerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+model EmployeeDocument {
+  id                 BigInt                      @id @default(autoincrement())
+  employeeId         BigInt                       @map("employee_id")
+  documentType       String                       @map("document_type") @db.VarChar(100)
+  documentName       String                       @map("document_name") @db.VarChar(255)
+  storageKey         String                       @map("storage_key") @db.VarChar(500)
+  mimeType           String?                      @map("mime_type") @db.VarChar(120)
+  fileSize           Int?                         @map("file_size")
+  fileHash           String?                      @map("file_hash") @db.VarChar(128)
+  issueDate          DateTime?                    @map("issue_date") @db.Date
+  expiryDate         DateTime?                    @map("expiry_date") @db.Date
+  verificationStatus DocumentVerificationStatus    @default(PENDING) @map("verification_status")
+  verifiedBy         BigInt?                       @map("verified_by")
+  verifiedAt         DateTime?                     @map("verified_at")
+  remarks            String?                       @db.Text
+  uploadedBy         BigInt?                       @map("uploaded_by")
+  uploadedAt         DateTime                      @default(now()) @map("uploaded_at")
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId])
+  @@map("employee_documents")
+}
+
+model EmployeeBankAccount {
+  id                     BigInt    @id @default(autoincrement())
+  employeeId             BigInt    @map("employee_id")
+  bankName               String?   @map("bank_name") @db.VarChar(255)
+  branchName             String?   @map("branch_name") @db.VarChar(255)
+  accountName            String?   @map("account_name") @db.VarChar(255)
+  accountNumber          String?   @map("account_number") @db.VarChar(100)
+  routingNumber          String?   @map("routing_number") @db.VarChar(50)
+  swiftCode              String?   @map("swift_code") @db.VarChar(20)
+  mobileBankingProvider  String?   @map("mobile_banking_provider") @db.VarChar(50)
+  mobileBankingNumber    String?   @map("mobile_banking_number") @db.VarChar(30)
+  isPrimary              Boolean   @default(false) @map("is_primary")
+  effectiveFrom          DateTime  @default(now()) @map("effective_from")
+  effectiveTo            DateTime? @map("effective_to") @db.Date
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId])
+  @@map("employee_bank_accounts")
+}
+
+model EmployeeDependent {
+  id              BigInt   @id @default(autoincrement())
+  employeeId      BigInt   @map("employee_id")
+  name            String   @db.VarChar(255)
+  relationship    String   @db.VarChar(50)
+  dob             DateTime? @db.Date
+  gender          String?  @db.VarChar(20)
+  nid             String?  @db.VarChar(100)
+  mobile          String?  @db.VarChar(30)
+  address         String?  @db.Text
+  isEmergencyContact Boolean @default(false) @map("is_emergency_contact")
+  isBeneficiary   Boolean  @default(false) @map("is_beneficiary")
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId])
+  @@map("employee_dependents")
+}
+
+model EmployeeEducation {
+  id               BigInt  @id @default(autoincrement())
+  employeeId       BigInt  @map("employee_id")
+  qualification    String  @db.VarChar(255)
+  institution      String? @db.VarChar(255)
+  subject          String? @db.VarChar(255)
+  boardUniversity  String? @map("board_university") @db.VarChar(255)
+  passingYear      Int?    @map("passing_year")
+  result           String? @db.VarChar(50)
+  certificateNo    String? @map("certificate_no") @db.VarChar(100)
+  documentId       BigInt? @map("document_id")
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId])
+  @@map("employee_education")
+}
+
+model EmployeeEmploymentHistory {
+  id                BigInt    @id @default(autoincrement())
+  employeeId        BigInt    @map("employee_id")
+  employerName      String    @map("employer_name") @db.VarChar(255)
+  designation       String?   @db.VarChar(255)
+  startDate         DateTime? @map("start_date") @db.Date
+  endDate           DateTime? @map("end_date") @db.Date
+  lastSalary        Decimal?  @map("last_salary") @db.Decimal(14, 2)
+  reasonForLeaving  String?   @map("reason_for_leaving") @db.Text
+  documentId        BigInt?   @map("document_id")
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId])
+  @@map("employee_employment_history")
+}
+
+model EmployeeBranchHistory {
+  id                    BigInt    @id @default(autoincrement())
+  employeeId            BigInt    @map("employee_id")
+  fromBranchId          BigInt?   @map("from_branch_id")
+  toBranchId            BigInt    @map("to_branch_id")
+  effectiveFrom         DateTime  @map("effective_from") @db.Date
+  effectiveTo           DateTime? @map("effective_to") @db.Date
+  fromDepartmentId      BigInt?   @map("from_department_id")
+  toDepartmentId        BigInt?   @map("to_department_id")
+  fromDesignationId     BigInt?   @map("from_designation_id")
+  toDesignationId       BigInt?   @map("to_designation_id")
+  fromEmployeeTypeId    BigInt?   @map("from_employee_type_id")
+  toEmployeeTypeId      BigInt?   @map("to_employee_type_id")
+  fromShiftGroupId      BigInt?   @map("from_shift_group_id")
+  toShiftGroupId        BigInt?   @map("to_shift_group_id")
+  reason                String?   @db.Text
+  approvedBy            BigInt?   @map("approved_by")
+  approvedAt            DateTime? @map("approved_at")
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId, effectiveFrom])
+  @@map("employee_branch_history")
+}
+
+enum EmploymentStatus {
+  ACTIVE
+  ON_PROBATION
+  SUSPENDED
+  ON_LEAVE
+  RESIGNED
+  TERMINATED
+  RETIRED
+}
+
+model EmployeeStatusHistory {
+  id            BigInt           @id @default(autoincrement())
+  employeeId    BigInt           @map("employee_id")
+  status        EmploymentStatus
+  effectiveFrom DateTime         @map("effective_from") @db.Date
+  effectiveTo   DateTime?        @map("effective_to") @db.Date
+  reason        String?          @db.Text
+  changedBy     BigInt?          @map("changed_by")
+  createdAt     DateTime         @default(now()) @map("created_at")
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId, effectiveFrom])
+  @@map("employee_status_history")
+}
+
+model EmployeeAsset {
+  id               BigInt    @id @default(autoincrement())
+  employeeId       BigInt    @map("employee_id")
+  assetType        String    @map("asset_type") @db.VarChar(100)
+  assetNo          String?   @map("asset_no") @db.VarChar(100)
+  serialNo         String?   @map("serial_no") @db.VarChar(100)
+  assignedDate     DateTime? @map("assigned_date") @db.Date
+  returnDate       DateTime? @map("return_date") @db.Date
+  conditionOnIssue String?   @map("condition_on_issue") @db.VarChar(100)
+  conditionOnReturn String?  @map("condition_on_return") @db.VarChar(100)
+  remarks          String?   @db.Text
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId])
+  @@map("employee_assets")
+}
+
+// ---------------------------------------------------------------------------
+// 4. ASYNC JOBS (generic job status tracking — used by import, exports, etc.)
+// ---------------------------------------------------------------------------
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+model AsyncJob {
+  id           BigInt    @id @default(autoincrement())
+  jobType      String    @map("job_type") @db.VarChar(100) // e.g. "employee_import"
+  status       JobStatus @default(QUEUED)
+  requestedBy  BigInt?   @map("requested_by")
+  branchId     BigInt?   @map("branch_id")
+  paramsJson   Json?     @map("params_json")
+  resultJson   Json?     @map("result_json")
+  errorMessage String?   @map("error_message") @db.Text
+  startedAt    DateTime? @map("started_at")
+  completedAt  DateTime? @map("completed_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  @@index([jobType, status])
+  @@map("async_jobs")
+}
+
+// ---------------------------------------------------------------------------
+// 5. SHIFTS & CALENDARS
+// ---------------------------------------------------------------------------
+
+model Shift {
+  id                     BigInt   @id @default(autoincrement())
+  companyId              BigInt   @map("company_id")
+  branchId               BigInt?  @map("branch_id")
+  code                   String   @db.VarChar(50)
+  name                   String   @db.VarChar(255)
+  shiftType              String?  @map("shift_type") @db.VarChar(50)
+  startTime              DateTime @map("start_time") @db.Time()
+  endTime                DateTime @map("end_time") @db.Time()
+  breakStartTime         DateTime? @map("break_start_time") @db.Time()
+  breakEndTime           DateTime? @map("break_end_time") @db.Time()
+  breakMinutes           Int      @default(0) @map("break_minutes")
+  graceMinutes           Int      @default(0) @map("grace_minutes")
+  earlyOutGraceMinutes   Int      @default(0) @map("early_out_grace_minutes")
+  minimumWorkingMinutes  Int      @default(0) @map("minimum_working_minutes")
+  halfDayMinutes         Int      @default(0) @map("half_day_minutes")
+  absentMinutes          Int      @default(0) @map("absent_minutes")
+  otThresholdMinutes     Int      @default(0) @map("ot_threshold_minutes")
+  maxOtMinutes           Int      @default(0) @map("max_ot_minutes")
+  crossDay               Boolean  @default(false) @map("cross_day")
+  status                 Status   @default(ACTIVE)
+
+  shiftAssignments   ShiftAssignment[]
+  shiftGroupItems    ShiftGroupItem[]
+  attendanceDaily    AttendanceDaily[]
+
+  @@unique([companyId, code])
+  @@map("shifts")
+}
+
+model ShiftGroup {
+  id          BigInt   @id @default(autoincrement())
+  companyId   BigInt   @map("company_id")
+  branchId    BigInt?  @map("branch_id")
+  name        String   @db.VarChar(255)
+  description String?  @db.Text
+  status      Status   @default(ACTIVE)
+
+  items             ShiftGroupItem[]
+  shiftAssignments  ShiftAssignment[]
+
+  @@map("shift_groups")
+}
+
+model ShiftGroupItem {
+  id            BigInt    @id @default(autoincrement())
+  shiftGroupId  BigInt    @map("shift_group_id")
+  dayOfWeek     Int       @map("day_of_week") // 1=Sunday .. 7=Saturday
+  shiftId       BigInt    @map("shift_id")
+  sequenceNo    Int       @default(1) @map("sequence_no")
+  effectiveFrom DateTime  @default(now()) @map("effective_from")
+  effectiveTo   DateTime? @map("effective_to") @db.Date
+
+  shiftGroup ShiftGroup @relation(fields: [shiftGroupId], references: [id])
+  shift      Shift      @relation(fields: [shiftId], references: [id])
+
+  @@index([shiftGroupId, dayOfWeek])
+  @@map("shift_group_items")
+}
+
+model ShiftAssignment {
+  id            BigInt    @id @default(autoincrement())
+  employeeId    BigInt    @map("employee_id")
+  shiftId       BigInt?   @map("shift_id")
+  shiftGroupId  BigInt?   @map("shift_group_id")
+  effectiveFrom DateTime  @map("effective_from") @db.Date
+  effectiveTo   DateTime? @map("effective_to") @db.Date
+  source        String?   @db.VarChar(50)
+
+  employee   Employee    @relation(fields: [employeeId], references: [id])
+  shift      Shift?      @relation(fields: [shiftId], references: [id])
+  shiftGroup ShiftGroup? @relation(fields: [shiftGroupId], references: [id])
+
+  @@index([employeeId, effectiveFrom, effectiveTo])
+  @@map("shift_assignments")
+}
+
+model HolidayCalendar {
+  id        BigInt @id @default(autoincrement())
+  companyId BigInt @map("company_id")
+  branchId  BigInt? @map("branch_id")
+  name      String @db.VarChar(255)
+  status    Status @default(ACTIVE)
+
+  holidays Holiday[]
+
+  @@map("holiday_calendars")
+}
+
+model Holiday {
+  id                       BigInt   @id @default(autoincrement())
+  holidayCalendarId        BigInt   @map("holiday_calendar_id")
+  holidayDate              DateTime @map("holiday_date") @db.Date
+  name                     String   @db.VarChar(255)
+  holidayType              String?  @map("holiday_type") @db.VarChar(50)
+  paid                     Boolean  @default(true)
+  optionalFlag             Boolean  @default(false) @map("optional_flag")
+  applicableEmployeeTypeId BigInt?  @map("applicable_employee_type_id")
+  remarks                  String?  @db.Text
+
+  calendar HolidayCalendar @relation(fields: [holidayCalendarId], references: [id])
+
+  @@index([holidayCalendarId, holidayDate])
+  @@map("holidays")
+}
+
+model WeeklyOffPolicy {
+  id         BigInt @id @default(autoincrement())
+  companyId  BigInt @map("company_id")
+  branchId   BigInt? @map("branch_id")
+  name       String @db.VarChar(255)
+  offDaysJson Json  @map("off_days_json") // e.g. [1,7] for Sunday+Saturday
+  status     Status @default(ACTIVE)
+
+  @@map("weekly_off_policies")
+}
+
+model AttendancePolicy {
+  id                          BigInt   @id @default(autoincrement())
+  companyId                   BigInt   @map("company_id")
+  branchId                    BigInt?  @map("branch_id")
+  name                        String   @db.VarChar(255)
+  graceMinutes                Int      @default(0) @map("grace_minutes")
+  earlyOutGraceMinutes        Int      @default(0) @map("early_out_grace_minutes")
+  minimumWorkingMinutes       Int      @default(0) @map("minimum_working_minutes")
+  halfDayMinutes              Int      @default(0) @map("half_day_minutes")
+  absentMinutes                Int     @default(0) @map("absent_minutes")
+  otThresholdMinutes          Int      @default(0) @map("ot_threshold_minutes")
+  maxOtMinutes                Int      @default(0) @map("max_ot_minutes")
+  lateDeductionEnabled         Boolean @default(false) @map("late_deduction_enabled")
+  otEnabled                   Boolean  @default(true) @map("ot_enabled")
+  multiplePunchesAllowed       Boolean @default(true) @map("multiple_punches_allowed")
+  missingPunchRequiresApproval Boolean @default(true) @map("missing_punch_requires_approval")
+  status                       Status  @default(ACTIVE)
+  policyVersion                Int     @default(1) @map("policy_version")
+
+  @@map("attendance_policies")
+}
+
+// ---------------------------------------------------------------------------
+// 6. DEVICES & RAW LOGS
+// ---------------------------------------------------------------------------
+
+model Device {
+  id              BigInt    @id @default(autoincrement())
+  branchId        BigInt    @map("branch_id")
+  code            String    @db.VarChar(50)
+  name            String    @db.VarChar(255)
+  manufacturer    String?   @db.VarChar(100)
+  model           String?   @db.VarChar(100)
+  serialNumber    String?   @map("serial_number") @db.VarChar(100)
+  ipAddress       String?   @map("ip_address") @db.VarChar(64)
+  port            Int?
+  connectionType  String?   @map("connection_type") @db.VarChar(50)
+  apiEndpoint     String?   @map("api_endpoint") @db.VarChar(500)
+  physicalLocation String?  @map("physical_location") @db.VarChar(255)
+  timezone        String    @default("Asia/Dhaka") @db.VarChar(64)
+  capabilitiesJson Json?    @map("capabilities_json")
+  deviceSecretHash String?  @map("device_secret_hash") @db.VarChar(255) // encrypted/hashed device credential, never logged
+  lastSyncAt      DateTime? @map("last_sync_at")
+  lastHeartbeatAt DateTime? @map("last_heartbeat_at")
+  status          Status    @default(ACTIVE)
+
+  employeeDeviceInfo EmployeeDeviceInfo[]
+  rawLogs            AttendanceRawLog[]
+  syncBatches        DeviceSyncBatch[]
+
+  @@unique([branchId, code])
+  @@map("devices")
+}
+
+model EmployeeDeviceInfo {
+  id             BigInt    @id @default(autoincrement())
+  employeeId     BigInt    @map("employee_id")
+  deviceId       BigInt    @map("device_id")
+  deviceUserId   String    @map("device_user_id") @db.VarChar(100)
+  fingerprintId  String?   @map("fingerprint_id") @db.VarChar(100)
+  faceId         String?   @map("face_id") @db.VarChar(100)
+  cardNo         String?   @map("card_no") @db.VarChar(100)
+  rfidUid        String?   @map("rfid_uid") @db.VarChar(100)
+  enrollmentDate DateTime? @map("enrollment_date") @db.Date
+  syncStatus     String?   @map("sync_status") @db.VarChar(50)
+  lastSyncedAt   DateTime? @map("last_synced_at")
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+  device   Device   @relation(fields: [deviceId], references: [id])
+
+  @@unique([deviceId, deviceUserId])
+  @@map("employee_device_info")
+}
+
+enum RawLogProcessingStatus {
+  UNPROCESSED
+  PROCESSED
+  ERROR
+}
+
+model AttendanceRawLog {
+  id               BigInt                  @id @default(autoincrement())
+  branchId         BigInt                  @map("branch_id")
+  deviceId         BigInt                  @map("device_id")
+  employeeId       BigInt?                 @map("employee_id")
+  deviceUserId     String                  @map("device_user_id") @db.VarChar(100)
+  punchDatetime    DateTime                @map("punch_datetime")
+  punchType        String?                 @map("punch_type") @db.VarChar(20)
+  verificationType String?                 @map("verification_type") @db.VarChar(50)
+  source           String                  @default("DEVICE") @db.VarChar(50)
+  duplicateHash    String                  @map("duplicate_hash") @db.VarChar(128)
+  rawPayload       Json?                   @map("raw_payload")
+  importBatchId    BigInt?                 @map("import_batch_id")
+  processingStatus RawLogProcessingStatus  @default(UNPROCESSED) @map("processing_status")
+  errorMessage     String?                 @map("error_message") @db.Text
+  receivedAt       DateTime                @default(now()) @map("received_at")
+
+  device   Device    @relation(fields: [deviceId], references: [id])
+  employee Employee? @relation(fields: [employeeId], references: [id])
+
+  @@unique([deviceId, duplicateHash])
+  @@index([deviceId, punchDatetime])
+  @@index([employeeId, punchDatetime])
+  @@map("attendance_raw_logs")
+}
+
+model DeviceSyncBatch {
+  id               BigInt    @id @default(autoincrement())
+  deviceId         BigInt    @map("device_id")
+  startedAt        DateTime  @default(now()) @map("started_at")
+  completedAt      DateTime? @map("completed_at")
+  recordsReceived  Int       @default(0) @map("records_received")
+  recordsInserted  Int       @default(0) @map("records_inserted")
+  duplicates       Int       @default(0)
+  errors           Int       @default(0)
+  status           String    @default("RUNNING") @db.VarChar(30)
+  errorSummary     String?   @map("error_summary") @db.Text
+
+  device Device @relation(fields: [deviceId], references: [id])
+
+  @@map("device_sync_batches")
+}
+
+// ---------------------------------------------------------------------------
+// 7. DAILY ATTENDANCE
+// ---------------------------------------------------------------------------
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  HALF_DAY
+  LATE
+  ON_LEAVE
+  HOLIDAY
+  WEEKLY_OFF
+}
+
+enum ExceptionStatus {
+  NONE
+  MISSING_PUNCH
+  LATE
+  EARLY_OUT
+  OVERTIME_UNAPPROVED
+}
+
+model AttendanceDaily {
+  id                  BigInt           @id @default(autoincrement())
+  attendanceDate      DateTime         @map("attendance_date") @db.Date
+  employeeId          BigInt           @map("employee_id")
+  branchId            BigInt           @map("branch_id")
+  shiftId             BigInt?          @map("shift_id")
+  firstIn             DateTime?        @map("first_in")
+  lastOut             DateTime?        @map("last_out")
+  grossMinutes        Int              @default(0) @map("gross_minutes")
+  breakMinutes        Int              @default(0) @map("break_minutes")
+  netWorkingMinutes    Int             @default(0) @map("net_working_minutes")
+  lateMinutes         Int              @default(0) @map("late_minutes")
+  earlyOutMinutes     Int              @default(0) @map("early_out_minutes")
+  overtimeMinutes     Int              @default(0) @map("overtime_minutes")
+  status              AttendanceStatus @default(ABSENT)
+  exceptionStatus     ExceptionStatus  @default(NONE) @map("exception_status")
+  source              String           @default("DEVICE") @db.VarChar(50)
+  calculationVersion  Int              @default(1) @map("calculation_version")
+  finalized           Boolean          @default(false)
+  finalizedAt         DateTime?        @map("finalized_at")
+  locked              Boolean          @default(false)
+  createdAt           DateTime         @default(now()) @map("created_at")
+  updatedAt           DateTime         @updatedAt @map("updated_at")
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+  shift    Shift?   @relation(fields: [shiftId], references: [id])
+
+  exceptions  AttendanceException[]
+  adjustments AttendanceAdjustment[]
+
+  @@unique([employeeId, attendanceDate])
+  @@index([attendanceDate, branchId])
+  @@map("attendance_daily")
+}
+
+model AttendanceException {
+  id                BigInt    @id @default(autoincrement())
+  attendanceDailyId BigInt    @map("attendance_daily_id")
+  type              String    @db.VarChar(50)
+  severity          String    @default("INFO") @db.VarChar(20)
+  description       String?   @db.Text
+  status            String    @default("OPEN") @db.VarChar(20)
+  createdAt         DateTime  @default(now()) @map("created_at")
+  resolvedAt        DateTime? @map("resolved_at")
+  resolvedBy        BigInt?   @map("resolved_by")
+
+  attendanceDaily AttendanceDaily @relation(fields: [attendanceDailyId], references: [id])
+
+  @@index([attendanceDailyId])
+  @@map("attendance_exceptions")
+}
+
+model AttendanceAdjustment {
+  id                BigInt    @id @default(autoincrement())
+  attendanceDailyId BigInt    @map("attendance_daily_id")
+  requestedBy       BigInt?   @map("requested_by")
+  requestedIn       DateTime? @map("requested_in")
+  requestedOut      DateTime? @map("requested_out")
+  reason            String?   @db.Text
+  attachmentPath    String?   @map("attachment_path") @db.VarChar(500)
+  status            String    @default("PENDING") @db.VarChar(20)
+  approvedBy        BigInt?   @map("approved_by")
+  approvedAt        DateTime? @map("approved_at")
+  appliedAt         DateTime? @map("applied_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+
+  attendanceDaily AttendanceDaily @relation(fields: [attendanceDailyId], references: [id])
+
+  @@index([attendanceDailyId])
+  @@map("attendance_adjustments")
+}
+
+// ---------------------------------------------------------------------------
+// 8. LEAVE
+// ---------------------------------------------------------------------------
+
+model LeaveType {
+  id                     BigInt  @id @default(autoincrement())
+  companyId              BigInt  @map("company_id")
+  code                   String  @db.VarChar(50)
+  name                   String  @db.VarChar(255)
+  paidLeave              Boolean @default(true) @map("paid_leave")
+  allowHalfDay           Boolean @default(true) @map("allow_half_day")
+  carryForward           Boolean @default(false) @map("carry_forward")
+  encashmentAllowed      Boolean @default(false) @map("encashment_allowed")
+  attachmentRequired     Boolean @default(false) @map("attachment_required")
+  negativeBalanceAllowed Boolean @default(false) @map("negative_balance_allowed")
+  status                 Status  @default(ACTIVE)
+
+  policies     LeavePolicy[]
+  balances     LeaveBalance[]
+  applications LeaveApplication[]
+
+  @@unique([companyId, code])
+  @@map("leave_types")
+}
+
+model LeavePolicy {
+  id                  BigInt    @id @default(autoincrement())
+  companyId           BigInt    @map("company_id")
+  branchId            BigInt?   @map("branch_id")
+  employeeTypeId      BigInt?   @map("employee_type_id")
+  leaveTypeId         BigInt    @map("leave_type_id")
+  annualEntitlement   Decimal   @map("annual_entitlement") @db.Decimal(8, 2)
+  accrualMethod       String?   @map("accrual_method") @db.VarChar(50)
+  accrualFrequency    String?   @map("accrual_frequency") @db.VarChar(50)
+  carryForwardLimit   Decimal?  @map("carry_forward_limit") @db.Decimal(8, 2)
+  maxConsecutiveDays  Int?      @map("max_consecutive_days")
+  minNoticeDays       Int?      @map("min_notice_days")
+  probationAllowed    Boolean   @default(false) @map("probation_allowed")
+  countHolidays       Boolean   @default(false) @map("count_holidays")
+  countWeeklyOff      Boolean   @default(false) @map("count_weekly_off")
+  effectiveFrom       DateTime  @map("effective_from") @db.Date
+  effectiveTo         DateTime? @map("effective_to") @db.Date
+  policyVersion       Int       @default(1) @map("policy_version")
+  status              Status    @default(ACTIVE)
+
+  leaveType LeaveType @relation(fields: [leaveTypeId], references: [id])
+
+  @@index([companyId, leaveTypeId, effectiveFrom])
+  @@map("leave_policies")
+}
+
+model LeaveBalance {
+  id             BigInt   @id @default(autoincrement())
+  employeeId     BigInt   @map("employee_id")
+  leaveTypeId    BigInt   @map("leave_type_id")
+  leaveYear      Int      @map("leave_year")
+  openingBalance Decimal  @default(0) @map("opening_balance") @db.Decimal(8, 2)
+  earned         Decimal  @default(0) @db.Decimal(8, 2)
+  used           Decimal  @default(0) @db.Decimal(8, 2)
+  pending        Decimal  @default(0) @db.Decimal(8, 2)
+  adjusted       Decimal  @default(0) @db.Decimal(8, 2)
+  encashed       Decimal  @default(0) @db.Decimal(8, 2)
+  expired        Decimal  @default(0) @db.Decimal(8, 2)
+  closingBalance Decimal  @default(0) @map("closing_balance") @db.Decimal(8, 2)
+
+  employee    Employee            @relation(fields: [employeeId], references: [id])
+  leaveType   LeaveType           @relation(fields: [leaveTypeId], references: [id])
+  transactions LeaveBalanceTransaction[]
+
+  @@unique([employeeId, leaveTypeId, leaveYear])
+  @@map("leave_balances")
+}
+
+model LeaveBalanceTransaction {
+  id              BigInt   @id @default(autoincrement())
+  leaveBalanceId  BigInt   @map("leave_balance_id")
+  transactionType String   @map("transaction_type") @db.VarChar(30)
+  quantity        Decimal  @db.Decimal(8, 2)
+  referenceType   String?  @map("reference_type") @db.VarChar(50)
+  referenceId     BigInt?  @map("reference_id")
+  transactionDate DateTime @default(now()) @map("transaction_date")
+  remarks         String?  @db.Text
+
+  leaveBalance LeaveBalance @relation(fields: [leaveBalanceId], references: [id])
+
+  @@index([leaveBalanceId])
+  @@map("leave_balance_transactions")
+}
+
+enum LeavePortion {
+  FULL
+  FIRST_HALF
+  SECOND_HALF
+}
+
+enum LeaveApplicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+model LeaveApplication {
+  id            BigInt                  @id @default(autoincrement())
+  employeeId    BigInt                  @map("employee_id")
+  branchId      BigInt                  @map("branch_id")
+  leaveTypeId   BigInt                  @map("leave_type_id")
+  startDate     DateTime                @map("start_date") @db.Date
+  endDate       DateTime                @map("end_date") @db.Date
+  startPortion  LeavePortion            @default(FULL) @map("start_portion")
+  endPortion    LeavePortion            @default(FULL) @map("end_portion")
+  totalDays     Decimal                 @map("total_days") @db.Decimal(8, 2)
+  reason        String?                 @db.Text
+  attachmentPath String?                @map("attachment_path") @db.VarChar(500)
+  status        LeaveApplicationStatus  @default(PENDING)
+  submittedAt   DateTime                @default(now()) @map("submitted_at")
+  approvedAt    DateTime?               @map("approved_at")
+  cancelledAt   DateTime?               @map("cancelled_at")
+
+  employee  Employee    @relation(fields: [employeeId], references: [id])
+  leaveType LeaveType   @relation(fields: [leaveTypeId], references: [id])
+  approvals LeaveApproval[]
+
+  @@index([employeeId, startDate, endDate])
+  @@index([branchId, status])
+  @@map("leave_applications")
+}
+
+model LeaveApproval {
+  id                 BigInt    @id @default(autoincrement())
+  leaveApplicationId BigInt    @map("leave_application_id")
+  workflowStep       Int       @default(1) @map("workflow_step")
+  approverUserId     BigInt?   @map("approver_user_id")
+  action             String    @db.VarChar(20)
+  comments           String?   @db.Text
+  actedAt            DateTime  @default(now()) @map("acted_at")
+
+  leaveApplication LeaveApplication @relation(fields: [leaveApplicationId], references: [id])
+
+  @@index([leaveApplicationId])
+  @@map("leave_approvals")
+}
+
+// ---------------------------------------------------------------------------
+// 9. OVERTIME
+// ---------------------------------------------------------------------------
+
+enum OtRateType {
+  MULTIPLIER
+  FIXED
+}
+
+model OvertimePolicy {
+  id                BigInt    @id @default(autoincrement())
+  companyId         BigInt    @map("company_id")
+  branchId          BigInt?   @map("branch_id")
+  employeeTypeId    BigInt?   @map("employee_type_id")
+  name              String    @db.VarChar(255)
+  eligible          Boolean   @default(true)
+  rateType          OtRateType @default(MULTIPLIER) @map("rate_type")
+  multiplier        Decimal   @default(1.5) @db.Decimal(5, 2)
+  fixedHourlyRate   Decimal?  @map("fixed_hourly_rate") @db.Decimal(14, 2)
+  baseComponentCode String?   @map("base_component_code") @db.VarChar(50)
+  weekendMultiplier Decimal   @default(2.0) @map("weekend_multiplier") @db.Decimal(5, 2)
+  holidayMultiplier Decimal   @default(2.0) @map("holiday_multiplier") @db.Decimal(5, 2)
+  nightMultiplier   Decimal   @default(1.5) @map("night_multiplier") @db.Decimal(5, 2)
+  nightStartTime    DateTime? @map("night_start_time") @db.Time()
+  nightEndTime      DateTime? @map("night_end_time") @db.Time()
+  roundingMinutes   Int       @default(0) @map("rounding_minutes")
+  maxDailyMinutes   Int?      @map("max_daily_minutes")
+  effectiveFrom     DateTime  @map("effective_from") @db.Date
+  effectiveTo       DateTime? @map("effective_to") @db.Date
+  policyVersion     Int       @default(1) @map("policy_version")
+
+  requests     OvertimeRequest[]
+  calculations OvertimeCalculation[]
+
+  @@index([companyId, branchId, employeeTypeId, effectiveFrom])
+  @@map("overtime_policies")
+}
+
+enum OvertimeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+model OvertimeRequest {
+  id               BigInt         @id @default(autoincrement())
+  employeeId       BigInt         @map("employee_id")
+  branchId         BigInt         @map("branch_id")
+  otDate           DateTime       @map("ot_date") @db.Date
+  startDatetime    DateTime       @map("start_datetime")
+  endDatetime      DateTime       @map("end_datetime")
+  requestedMinutes Int            @map("requested_minutes")
+  reason           String?        @db.Text
+  source           String         @default("MANUAL") @db.VarChar(50)
+  status           OvertimeStatus @default(PENDING)
+  policyId         BigInt?        @map("policy_id")
+  submittedBy      BigInt?        @map("submitted_by")
+  submittedAt      DateTime       @default(now()) @map("submitted_at")
+
+  employee    Employee            @relation(fields: [employeeId], references: [id])
+  policy      OvertimePolicy?     @relation(fields: [policyId], references: [id])
+  approvals   OvertimeApproval[]
+  calculation OvertimeCalculation?
+
+  @@index([employeeId, otDate])
+  @@index([branchId, status])
+  @@map("overtime_requests")
+}
+
+model OvertimeApproval {
+  id                 BigInt   @id @default(autoincrement())
+  overtimeRequestId  BigInt   @map("overtime_request_id")
+  workflowStep       Int      @default(1) @map("workflow_step")
+  approverUserId     BigInt?  @map("approver_user_id")
+  action             String   @db.VarChar(20)
+  comments           String?  @db.Text
+  actedAt            DateTime @default(now()) @map("acted_at")
+
+  overtimeRequest OvertimeRequest @relation(fields: [overtimeRequestId], references: [id])
+
+  @@index([overtimeRequestId])
+  @@map("overtime_approvals")
+}
+
+enum OvertimeCalcStatus {
+  PENDING
+  CALCULATED
+  PAID
+}
+
+model OvertimeCalculation {
+  id                BigInt             @id @default(autoincrement())
+  employeeId        BigInt             @map("employee_id")
+  attendanceDailyId BigInt?            @map("attendance_daily_id")
+  overtimeRequestId BigInt?            @unique @map("overtime_request_id")
+  otDate            DateTime           @map("ot_date") @db.Date
+  eligibleMinutes   Int                @map("eligible_minutes")
+  approvedMinutes   Int                @map("approved_minutes")
+  dayType           String             @default("NORMAL") @map("day_type") @db.VarChar(20) // NORMAL | WEEKEND | HOLIDAY | NIGHT
+  multiplierApplied Decimal            @default(1) @map("multiplier_applied") @db.Decimal(5, 2)
+  calculatedAmount  Decimal?           @map("calculated_amount") @db.Decimal(14, 2)
+  policyId          BigInt?            @map("policy_id")
+  calculationVersion Int               @default(1) @map("calculation_version")
+  status            OvertimeCalcStatus @default(PENDING)
+  createdAt         DateTime           @default(now()) @map("created_at")
+
+  employee        Employee         @relation(fields: [employeeId], references: [id])
+  overtimeRequest OvertimeRequest? @relation(fields: [overtimeRequestId], references: [id])
+  policy          OvertimePolicy?  @relation(fields: [policyId], references: [id])
+
+  @@index([employeeId, otDate])
+  @@map("overtime_calculations")
+}
+
+// ---------------------------------------------------------------------------
+// 10. PAYROLL
+// ---------------------------------------------------------------------------
+
+model PayrollGroup {
+  id         BigInt   @id @default(autoincrement())
+  companyId  BigInt   @map("company_id")
+  branchId   BigInt?  @map("branch_id")
+  code       String   @db.VarChar(50)
+  name       String   @db.VarChar(255)
+  frequency  String   @default("MONTHLY") @db.VarChar(20)
+  cutoffDay  Int?     @map("cutoff_day")
+  payDateRule String? @map("pay_date_rule") @db.VarChar(50)
+  status     Status   @default(ACTIVE)
+
+  periods PayrollPeriod[]
+
+  @@unique([companyId, code])
+  @@map("payroll_groups")
+}
+
+enum SalaryComponentType {
+  EARNING
+  DEDUCTION
+}
+
+enum SalaryCalculationType {
+  FIXED
+  PERCENTAGE
+  FORMULA
+}
+
+model SalaryComponent {
+  id                BigInt                 @id @default(autoincrement())
+  companyId         BigInt                 @map("company_id")
+  code              String                 @db.VarChar(50)
+  name              String                 @db.VarChar(255)
+  componentType     SalaryComponentType    @map("component_type")
+  calculationType   SalaryCalculationType  @default(FIXED) @map("calculation_type")
+  taxable           Boolean                @default(true)
+  pfApplicable      Boolean                @default(false) @map("pf_applicable")
+  otBase            Boolean                @default(false) @map("ot_base")
+  attendanceAffected Boolean               @default(false) @map("attendance_affected")
+  prorationAllowed  Boolean                @default(true) @map("proration_allowed")
+  formula           String?                @db.Text
+  status            Status                 @default(ACTIVE)
+
+  structureDetails  SalaryStructureDetail[]
+  componentResults  PayrollComponentResult[]
+
+  @@unique([companyId, code])
+  @@map("salary_components")
+}
+
+model SalaryStructure {
+  id            BigInt    @id @default(autoincrement())
+  employeeId    BigInt    @map("employee_id")
+  effectiveFrom DateTime  @map("effective_from") @db.Date
+  effectiveTo   DateTime? @map("effective_to") @db.Date
+  currencyCode  String    @default("BDT") @map("currency_code") @db.VarChar(10)
+  grossSalary   Decimal   @map("gross_salary") @db.Decimal(14, 2)
+  status        Status    @default(ACTIVE)
+  versionNo     Int       @default(1) @map("version_no")
+
+  employee Employee                 @relation(fields: [employeeId], references: [id])
+  details  SalaryStructureDetail[]
+
+  @@index([employeeId, effectiveFrom, effectiveTo])
+  @@map("salary_structures")
+}
+
+model SalaryStructureDetail {
+  id                BigInt   @id @default(autoincrement())
+  salaryStructureId BigInt   @map("salary_structure_id")
+  salaryComponentId BigInt   @map("salary_component_id")
+  amount            Decimal? @db.Decimal(14, 2)
+  percentage        Decimal? @db.Decimal(6, 3)
+  formulaOverride   String?  @map("formula_override") @db.Text
+
+  salaryStructure SalaryStructure @relation(fields: [salaryStructureId], references: [id])
+  salaryComponent SalaryComponent @relation(fields: [salaryComponentId], references: [id])
+
+  @@index([salaryStructureId])
+  @@map("salary_structure_details")
+}
+
+enum PayrollPeriodStatus {
+  OPEN
+  PROCESSING
+  CLOSED
+  LOCKED
+}
+
+model PayrollPeriod {
+  id             BigInt              @id @default(autoincrement())
+  payrollGroupId BigInt              @map("payroll_group_id")
+  periodStart    DateTime            @map("period_start") @db.Date
+  periodEnd      DateTime            @map("period_end") @db.Date
+  payDate        DateTime?           @map("pay_date") @db.Date
+  status         PayrollPeriodStatus @default(OPEN)
+  lockedAt       DateTime?           @map("locked_at")
+  lockedBy       BigInt?             @map("locked_by")
+
+  payrollGroup PayrollGroup  @relation(fields: [payrollGroupId], references: [id])
+  runs         PayrollRun[]
+
+  @@index([payrollGroupId, periodStart])
+  @@map("payroll_periods")
+}
+
+// Payroll calculation policy. Every field here is an explicit admin choice,
+// never a hardcoded assumption — the SRS (§53) lists the proration
+// denominator and late-deduction method as pending client decisions, so the
+// engine reads these from here and simply skips a calculation step (rather
+// than guessing a formula) when nothing is configured.
+model PayrollPolicy {
+  id                        BigInt   @id @default(autoincrement())
+  companyId                 BigInt   @map("company_id")
+  branchId                  BigInt?  @map("branch_id")
+  name                      String   @db.VarChar(255)
+  salaryProrationMethod     String?  @map("salary_proration_method") @db.VarChar(30)
+  unpaidLeaveProrationMethod String? @map("unpaid_leave_proration_method") @db.VarChar(30)
+  lateDeductionMethod       String?  @map("late_deduction_method") @db.VarChar(30)
+  lateDeductionPerMinute    Decimal? @map("late_deduction_per_minute") @db.Decimal(10, 4)
+  otCalculationMethod       String?  @map("ot_calculation_method") @db.VarChar(30)
+  status                    Status   @default(ACTIVE)
+
+  @@index([companyId, branchId])
+  @@map("payroll_policies")
+}
+
+enum PayrollRunStatus {
+  DRAFT
+  VALIDATED
+  APPROVED
+  LOCKED
+}
+
+model PayrollRun {
+  id                 BigInt           @id @default(autoincrement())
+  payrollPeriodId    BigInt           @map("payroll_period_id")
+  runNo              Int              @default(1) @map("run_no")
+  branchId           BigInt?          @map("branch_id")
+  startedAt          DateTime?        @map("started_at")
+  completedAt        DateTime?        @map("completed_at")
+  status             PayrollRunStatus @default(DRAFT)
+  calculationVersion Int              @default(1) @map("calculation_version")
+  approvedBy         BigInt?          @map("approved_by")
+  approvedAt         DateTime?        @map("approved_at")
+  lockedAt           DateTime?        @map("locked_at")
+  lockedBy           BigInt?          @map("locked_by")
+
+  payrollPeriod PayrollPeriod             @relation(fields: [payrollPeriodId], references: [id])
+  results       PayrollEmployeeResult[]
+
+  @@index([payrollPeriodId])
+  @@map("payroll_runs")
+}
+
+model PayrollEmployeeResult {
+  id                   BigInt   @id @default(autoincrement())
+  payrollRunId         BigInt   @map("payroll_run_id")
+  employeeId           BigInt   @map("employee_id")
+  branchId             BigInt   @map("branch_id")
+  presentDays          Decimal  @default(0) @map("present_days") @db.Decimal(6, 2)
+  paidLeaveDays        Decimal  @default(0) @map("paid_leave_days") @db.Decimal(6, 2)
+  unpaidLeaveDays      Decimal  @default(0) @map("unpaid_leave_days") @db.Decimal(6, 2)
+  absentDays           Decimal  @default(0) @map("absent_days") @db.Decimal(6, 2)
+  otHours              Decimal  @default(0) @map("ot_hours") @db.Decimal(8, 2)
+  grossEarnings        Decimal  @default(0) @map("gross_earnings") @db.Decimal(14, 2)
+  totalAllowance       Decimal  @default(0) @map("total_allowance") @db.Decimal(14, 2)
+  totalOt              Decimal  @default(0) @map("total_ot") @db.Decimal(14, 2)
+  totalBonus           Decimal  @default(0) @map("total_bonus") @db.Decimal(14, 2)
+  totalDeduction       Decimal  @default(0) @map("total_deduction") @db.Decimal(14, 2)
+  unpaidLeaveDeduction Decimal  @default(0) @map("unpaid_leave_deduction") @db.Decimal(14, 2)
+  lateDeduction        Decimal  @default(0) @map("late_deduction") @db.Decimal(14, 2)
+  loanDeduction        Decimal  @default(0) @map("loan_deduction") @db.Decimal(14, 2)
+  advanceDeduction     Decimal  @default(0) @map("advance_deduction") @db.Decimal(14, 2)
+  taxDeduction         Decimal  @default(0) @map("tax_deduction") @db.Decimal(14, 2)
+  netSalary            Decimal  @default(0) @map("net_salary") @db.Decimal(14, 2)
+  status               String   @default("CALCULATED") @db.VarChar(20)
+
+  payrollRun       PayrollRun                @relation(fields: [payrollRunId], references: [id])
+  employee         Employee                  @relation(fields: [employeeId], references: [id])
+  componentResults PayrollComponentResult[]
+  payslip          Payslip?
+
+  @@unique([payrollRunId, employeeId])
+  @@index([payrollRunId, employeeId])
+  @@map("payroll_employee_results")
+}
+
+model PayrollComponentResult {
+  id                       BigInt   @id @default(autoincrement())
+  payrollEmployeeResultId  BigInt   @map("payroll_employee_result_id")
+  salaryComponentId        BigInt   @map("salary_component_id")
+  calculationBase          Decimal? @map("calculation_base") @db.Decimal(14, 2)
+  quantity                 Decimal? @db.Decimal(10, 2)
+  rate                     Decimal? @db.Decimal(14, 2)
+  amount                   Decimal  @db.Decimal(14, 2)
+  sourceType               String?  @map("source_type") @db.VarChar(50)
+  sourceId                 BigInt?  @map("source_id")
+
+  payrollEmployeeResult PayrollEmployeeResult @relation(fields: [payrollEmployeeResultId], references: [id])
+  salaryComponent       SalaryComponent       @relation(fields: [salaryComponentId], references: [id])
+
+  @@index([payrollEmployeeResultId])
+  @@map("payroll_component_results")
+}
+
+model PayrollAdjustment {
+  id               BigInt   @id @default(autoincrement())
+  employeeId       BigInt   @map("employee_id")
+  payrollPeriodId  BigInt   @map("payroll_period_id")
+  componentId      BigInt?  @map("component_id")
+  amount           Decimal  @db.Decimal(14, 2)
+  reason           String?  @db.Text
+  approvalStatus   String   @default("PENDING") @map("approval_status") @db.VarChar(20)
+  createdBy        BigInt?  @map("created_by")
+  approvedBy       BigInt?  @map("approved_by")
+
+  @@index([employeeId, payrollPeriodId])
+  @@map("payroll_adjustments")
+}
+
+model Payslip {
+  id                      BigInt    @id @default(autoincrement())
+  payrollEmployeeResultId BigInt    @unique @map("payroll_employee_result_id")
+  payslipNo               String    @map("payslip_no") @db.VarChar(50)
+  storageKey               String   @map("storage_key") @db.VarChar(500)
+  generatedAt              DateTime @default(now()) @map("generated_at")
+  downloadedAt              DateTime? @map("downloaded_at")
+
+  payrollEmployeeResult PayrollEmployeeResult @relation(fields: [payrollEmployeeResultId], references: [id])
+
+  @@map("payslips")
+}
+
+// ---------------------------------------------------------------------------
+// 11. LOANS, ADVANCES, BONUSES
+// ---------------------------------------------------------------------------
+
+model LoanType {
+  id                 BigInt   @id @default(autoincrement())
+  companyId          BigInt   @map("company_id")
+  name               String   @db.VarChar(255)
+  code               String   @db.VarChar(50)
+  interestMethod     String?  @map("interest_method") @db.VarChar(30)
+  defaultInterestRate Decimal? @map("default_interest_rate") @db.Decimal(6, 3)
+  status             Status   @default(ACTIVE)
+
+  loans EmployeeLoan[]
+
+  @@unique([companyId, code])
+  @@map("loan_types")
+}
+
+enum LoanStatus {
+  PENDING
+  APPROVED
+  ACTIVE
+  CLOSED
+  REJECTED
+}
+
+model EmployeeLoan {
+  id                BigInt     @id @default(autoincrement())
+  employeeId        BigInt     @map("employee_id")
+  loanTypeId        BigInt     @map("loan_type_id")
+  principalAmount   Decimal    @map("principal_amount") @db.Decimal(14, 2)
+  interestAmount    Decimal    @default(0) @map("interest_amount") @db.Decimal(14, 2)
+  totalAmount       Decimal    @map("total_amount") @db.Decimal(14, 2)
+  installmentAmount Decimal    @map("installment_amount") @db.Decimal(14, 2)
+  startPeriod       BigInt?    @map("start_period")
+  endPeriod         BigInt?    @map("end_period")
+  outstandingAmount Decimal    @map("outstanding_amount") @db.Decimal(14, 2)
+  status            LoanStatus @default(PENDING)
+  approvedBy        BigInt?    @map("approved_by")
+
+  loanType     LoanType         @relation(fields: [loanTypeId], references: [id])
+  employee     Employee         @relation(fields: [employeeId], references: [id])
+  installments LoanInstallment[]
+
+  @@index([employeeId, status])
+  @@map("employee_loans")
+}
+
+model LoanInstallment {
+  id              BigInt   @id @default(autoincrement())
+  employeeLoanId  BigInt   @map("employee_loan_id")
+  payrollPeriodId BigInt?  @map("payroll_period_id")
+  dueAmount       Decimal  @map("due_amount") @db.Decimal(14, 2)
+  paidAmount      Decimal  @default(0) @map("paid_amount") @db.Decimal(14, 2)
+  status          String   @default("DUE") @db.VarChar(20)
+
+  employeeLoan EmployeeLoan @relation(fields: [employeeLoanId], references: [id])
+
+  @@index([employeeLoanId])
+  @@index([payrollPeriodId])
+  @@map("loan_installments")
+}
+
+model SalaryAdvance {
+  id            BigInt   @id @default(autoincrement())
+  employeeId    BigInt   @map("employee_id")
+  amount        Decimal  @db.Decimal(14, 2)
+  recoveryMonth DateTime @map("recovery_month") @db.Date
+  reason        String?  @db.Text
+  status        String   @default("PENDING") @db.VarChar(20)
+  approvedBy    BigInt?  @map("approved_by")
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId, status])
+  @@map("salary_advances")
+}
+
+model Bonus {
+  id                BigInt    @id @default(autoincrement())
+  branchId          BigInt?   @map("branch_id")
+  name              String    @db.VarChar(255)
+  bonusType         String?   @map("bonus_type") @db.VarChar(50)
+  calculationMethod String?   @map("calculation_method") @db.VarChar(50)
+  effectiveFrom     DateTime  @map("effective_from") @db.Date
+  effectiveTo       DateTime? @map("effective_to") @db.Date
+  status            Status    @default(ACTIVE)
+
+  employeeBonuses EmployeeBonus[]
+
+  @@map("bonuses")
+}
+
+model EmployeeBonus {
+  id              BigInt  @id @default(autoincrement())
+  employeeId      BigInt  @map("employee_id")
+  bonusId         BigInt  @map("bonus_id")
+  payrollPeriodId BigInt? @map("payroll_period_id")
+  amount          Decimal @db.Decimal(14, 2)
+  status          String  @default("PENDING") @db.VarChar(20)
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+  bonus    Bonus    @relation(fields: [bonusId], references: [id])
+
+  @@index([employeeId, payrollPeriodId])
+  @@map("employee_bonuses")
+}
+
+// ---------------------------------------------------------------------------
+// 12. NOTIFICATIONS
+// ---------------------------------------------------------------------------
+
+model Notification {
+  id            BigInt    @id @default(autoincrement())
+  userId        BigInt    @map("user_id")
+  type          String    @db.VarChar(50)
+  title         String    @db.VarChar(255)
+  message       String    @db.Text
+  referenceType String?   @map("reference_type") @db.VarChar(50)
+  referenceId   BigInt?   @map("reference_id")
+  readAt        DateTime? @map("read_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+model NotificationTemplate {
+  id      BigInt @id @default(autoincrement())
+  code    String @unique @db.VarChar(100)
+  channel String @default("IN_APP") @db.VarChar(30)
+  subject String? @db.VarChar(255)
+  body    String @db.Text
+  status  Status @default(ACTIVE)
+
+  @@map("notification_templates")
+}
+
+model NotificationLog {
+  id                BigInt    @id @default(autoincrement())
+  notificationId    BigInt    @map("notification_id")
+  channel           String    @db.VarChar(30)
+  deliveryStatus    String    @default("SENT") @map("delivery_status") @db.VarChar(20)
+  providerMessageId String?   @map("provider_message_id") @db.VarChar(255)
+  sentAt            DateTime  @default(now()) @map("sent_at")
+  errorMessage      String?   @map("error_message") @db.Text
+
+  @@index([notificationId])
+  @@map("notification_logs")
+}
