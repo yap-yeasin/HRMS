@@ -53,7 +53,14 @@ export function notFoundHandler(req: Request, res: Response) {
 
 // Wraps an async route handler so thrown/rejected errors reach errorHandler
 // without try/catch boilerplate in every controller.
-export function asyncHandler<T extends (...args: any[]) => Promise<any>>(fn: T) {
+//
+// The previous signature (`<T extends (...args: any[]) => Promise<any>>(fn: T)`)
+// let TypeScript contextually type every wrapped handler's `req`/`res` as `any`
+// instead of `Request`/`Response` — silently, since backend `tsc` never ran to
+// completion against a generated Prisma client before this was caught (see
+// docs/HANDOFF.md §7). Typing `fn` directly restores real checking everywhere
+// asyncHandler is used.
+export function asyncHandler(fn: (req: Request, res: Response, next: NextFunction) => Promise<any>) {
   return (req: Request, res: Response, next: NextFunction) => {
     Promise.resolve(fn(req, res, next)).catch(next);
   };
