@@ -3,7 +3,7 @@
 Multi-branch HR/Attendance/Payroll system. Backend: Node.js + TypeScript +
 Express + Prisma (MySQL 8) + BullMQ/Redis. Frontend: React + TypeScript + Vite.
 
-**Read `docs/HANDOFF.md` first** — it is the authoritative, up-to-date
+**Read `.claude/docs/HANDOFF.md` first** — it is the authoritative, up-to-date
 project history: business requirements, architecture decisions, every bug
 found/fixed, known limitations, and recommended next steps. This file only
 adds day-to-day operating conventions; don't duplicate HANDOFF.md content
